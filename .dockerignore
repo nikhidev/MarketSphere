@@ -1,0 +1,10 @@
+node_modules
+.next
+.git
+.env*
+.pgdata
+.npm-cache
+.venv
+*.log
+test-results
+playwright-report

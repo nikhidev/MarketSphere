@@ -1,0 +1,57 @@
+name: Verify MarketSphere
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: marketsphere
+          POSTGRES_PASSWORD: local-only-ci
+          POSTGRES_DB: marketsphere_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U marketsphere -d marketsphere_test" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://marketsphere:local-only-ci@127.0.0.1:5432/marketsphere_test
+      APP_ORIGIN: http://127.0.0.1:3000
+      DEMO_MODE: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/pricing/requirements.txt
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+      - run: pip install -r services/pricing/requirements.txt
+      - run: python -m pytest services/pricing
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          npm run api > api.log 2>&1 &
+          npm start > storefront.log 2>&1 &
+          curl --retry 30 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:3000/api/health/ready
+          npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-evidence
+          path: |
+            test-results/
+            api.log
+            storefront.log
+      - run: docker compose build

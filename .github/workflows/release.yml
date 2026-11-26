@@ -1,0 +1,67 @@
+name: Publish or deploy a release
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [staging, production]
+        required: true
+      tag:
+        description: Immutable image tag for rollback (leave empty to build this commit)
+        type: string
+        required: false
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.images.outputs.tag }}
+      base: ${{ steps.images.outputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: images
+        env:
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          BASE="ghcr.io/${REPOSITORY,,}"
+          TAG="${RELEASE_TAG:-$GITHUB_SHA}"
+          [[ "$TAG" =~ ^[a-f0-9]{40}$ ]]
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - if: inputs.tag == ''
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE: ${{ steps.images.outputs.base }}
+          TAG: ${{ steps.images.outputs.tag }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --target web -t "$BASE-web:$TAG" .
+          docker build --target api -t "$BASE-api:$TAG" .
+          docker build -t "$BASE-pricing:$TAG" services/pricing
+          for service in web api pricing; do docker push "$BASE-$service:$TAG"; done
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+    env:
+      BASE: ${{ needs.publish.outputs.base }}
+      TAG: ${{ needs.publish.outputs.tag }}
+      HOST: ${{ secrets.DEPLOY_HOST }}
+      USER: ${{ secrets.DEPLOY_USER }}
+      KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      HOST_KEY: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy
+          printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy
+          scp -i ~/.ssh/deploy compose.yaml "$USER@$HOST:~/marketsphere/compose-$TAG.yaml"
+          ssh -i ~/.ssh/deploy "$USER@$HOST" "cd ~/marketsphere && WEB_IMAGE=$BASE-web:$TAG API_IMAGE=$BASE-api:$TAG PRICING_IMAGE=$BASE-pricing:$TAG docker compose -f compose-$TAG.yaml up -d --no-build --pull always --wait"

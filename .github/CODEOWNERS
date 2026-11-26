@@ -1,0 +1,2 @@
+# Add the designated reviewers before enforcing branch protection.
+# Example: /db/ @organization/database-reviewers
