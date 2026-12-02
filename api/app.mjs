@@ -35,7 +35,7 @@ export function createApp() {
       if (res.statusCode >= 500) failures++;
       if (process.env.LOG_REQUESTS !== 'false') console.info(JSON.stringify({ requestId:id, method:req.method, route:req.route?.path || 'unmatched', status:res.statusCode, durationMs:Math.round(performance.now()-start) }));
     });
-    if (!['GET','HEAD','OPTIONS'].includes(req.method) && req.headers.origin && ![process.env.APP_ORIGIN || 'http://127.0.0.1:3000', ...(process.env.DEMO_MODE === 'true' ? ['http://localhost:3000'] : [])].includes(req.headers.origin))
+    if (!['GET','HEAD','OPTIONS'].includes(req.method) && req.headers.origin && ![process.env.APP_ORIGIN || process.env.RENDER_EXTERNAL_URL || 'http://127.0.0.1:3000', ...(process.env.DEMO_MODE === 'true' ? ['http://localhost:3000'] : [])].includes(req.headers.origin))
       return next(new Problem(403,'Request origin is not allowed'));
     next();
   });
@@ -90,6 +90,7 @@ export function createApp() {
   router.delete('/session',logout);
   router.post('/accounts',authLimit,async (req,res) => {
     const {email,password} = credentials.parse(req.body);
+    if (email.endsWith('@marketsphere.test')) throw new Problem(409,'That email address is unavailable');
     const account = requireRow(await pool.query("INSERT INTO accounts(email,password_hash,role) VALUES($1,$2,'customer') RETURNING id,email,role",
       [email,hashPassword(password)]));
     await setSession(req,res,account);

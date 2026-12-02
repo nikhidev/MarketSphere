@@ -1,0 +1,15 @@
+FROM node:22-bookworm-slim
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY app ./app
+COPY public ./public
+COPY api ./api
+COPY db ./db
+COPY tsconfig.json next.config.mjs postcss.config.mjs ./
+ENV NEXT_TELEMETRY_DISABLED=1 API_ORIGIN=http://127.0.0.1:4000
+RUN npm run build && npm prune --omit=dev && chown -R node:node .next
+COPY deploy/start-render.sh ./deploy/
+ENV NODE_ENV=production API_HOST=127.0.0.1 API_PORT=4000 COOKIE_SECURE=true SEED_CATALOG=true
+USER node
+CMD ["bash","deploy/start-render.sh"]

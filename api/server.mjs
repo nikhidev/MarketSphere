@@ -4,7 +4,7 @@ import { seed } from './seed.mjs';
 import { expireOrders } from './commerce.mjs';
 
 await migrate();
-if (process.env.DEMO_MODE === 'true') await seed();
+if (process.env.DEMO_MODE === 'true' || process.env.SEED_CATALOG === 'true') await seed();
 const interval = !process.env.REDIS_URL && setInterval(async () => {
   try { for (let i=0;i<25 && await expireOrders();i++) { /* drain a bounded batch */ } }
   catch (error) { console.error(JSON.stringify({event:'reservation_expiry_failed',code:error.code || error.name})); }

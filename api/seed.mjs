@@ -17,6 +17,15 @@ const products = [
   ['seller','Summit Travel Flask','Outdoors',3200,1,'Forest / 500 ml','A double-wall stainless steel flask that fits neatly into a daypack.','flask'],
 ];
 export async function seed() {
+  const names = Object.values(accounts).flat();
+  const passwords = process.env.ACCOUNT_PASSWORDS
+    ? JSON.parse(process.env.ACCOUNT_PASSWORDS)
+    : Object.fromEntries(names.map(name=>[name,demoPassword]));
+  if (process.env.SEED_CATALOG === 'true' &&
+      (names.some(name=>typeof passwords[name]!=='string'||passwords[name].length<16||passwords[name].length>128) ||
+       new Set(names.map(name=>passwords[name])).size!==names.length)) {
+    throw new Error('Set distinct private passwords for the assigned accounts.');
+  }
   await transaction(async db => {
     await db.query('SELECT pg_advisory_xact_lock(785694)');
     const ids = {};
@@ -25,7 +34,7 @@ export async function seed() {
         const email = name + '@marketsphere.test';
         const result = await db.query('SELECT id FROM accounts WHERE email=$1',[email]);
         ids[name] = result.rows[0]?.id ?? (await db.query('INSERT INTO accounts(email,password_hash,role) VALUES($1,$2,$3) RETURNING id',
-          [email,hashPassword(demoPassword),role])).rows[0].id;
+          [email,hashPassword(passwords[name]),role])).rows[0].id;
       }
     }
     const sellers = {};
